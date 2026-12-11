@@ -1,0 +1,136 @@
+### Install the "REST Client" extension (humao.rest-client), then click "Send Request" above each request.
+
+@base = http://localhost:8080/api
+@asha = 6744b0a1f1a2b3c4d5e6f004
+@ravi = 6744b0a1f1a2b3c4d5e6f002
+@meena = 6744b0a1f1a2b3c4d5e6f003
+@priya = 6744b0a1f1a2b3c4d5e6f001
+@inactiveArjun = 6744b0a1f1a2b3c4d5e6f007
+
+############ USERS ############
+
+### List users (no passwordHash in output)
+GET {{base}}/users
+
+### Get Asha Nair
+GET {{base}}/users/{{asha}}
+
+### Deactivate / activate a user
+PATCH {{base}}/users/{{inactiveArjun}}/active
+Content-Type: application/json
+
+{ "active": false }
+
+############ REQUESTS - READ ############
+
+### All requests (soft-deleted REQ-2026-000007 is hidden)
+GET {{base}}/requests
+
+### Filter + paginate
+GET {{base}}/requests?status=PENDING&priority=HIGH&page=0&size=5
+
+### REQ-2026-000003 (PENDING)
+GET {{base}}/requests/6744c0a1f1a2b3c4d5e6f703
+
+### REQ-2026-000005 (ESCALATED, SLA breached)
+GET {{base}}/requests/6744c0a1f1a2b3c4d5e6f705
+
+### Soft-deleted REQ-2026-000007 -> 404
+GET {{base}}/requests/6744c0a1f1a2b3c4d5e6f707
+
+### Requests created by Asha
+GET {{base}}/requests/by-user/{{asha}}
+
+############ REQUESTS - WORKFLOW ############
+
+### 1. Create (DRAFT)
+# @name create
+POST {{base}}/requests
+Content-Type: application/json
+
+{
+  "title": "New monitor for design team",
+  "description": "A 27-inch monitor for the design workstation.",
+  "category": "IT",
+  "priority": "MEDIUM",
+  "createdByUserId": "{{asha}}"
+}
+
+### 2. Submit (copy the new id from the response above)
+@newId = {{create.response.body.data.id}}
+
+POST {{base}}/requests/{{newId}}/submit
+Content-Type: application/json
+
+{ "submittedByUserId": "{{asha}}", "reviewerUserId": "{{ravi}}" }
+
+### 3a. Approve
+POST {{base}}/requests/{{newId}}/approve
+Content-Type: application/json
+
+{ "reviewerUserId": "{{ravi}}", "reason": "Approved within budget" }
+
+### 3b. ...or reject (reason is mandatory)
+POST {{base}}/requests/{{newId}}/reject
+Content-Type: application/json
+
+{ "reviewerUserId": "{{ravi}}", "reason": "Not in this quarter's budget" }
+
+### 4. Escalate (works only after the SLA due time has passed; REQ-2026-000003 is already overdue)
+POST {{base}}/requests/6744c0a1f1a2b3c4d5e6f703/escalate
+Content-Type: application/json
+
+{ "actorUserId": "{{priya}}", "remarks": "SLA breached" }
+
+### 5. Close (APPROVED/REJECTED only) - REQ-2026-000004 is APPROVED
+POST {{base}}/requests/6744c0a1f1a2b3c4d5e6f704/close
+Content-Type: application/json
+
+{ "actorUserId": "6744b0a1f1a2b3c4d5e6f005" }
+
+### 6. Archive (CLOSED only) - REQ-2026-000008 is CLOSED
+POST {{base}}/requests/6744c0a1f1a2b3c4d5e6f708/archive
+Content-Type: application/json
+
+{ "actorUserId": "{{priya}}" }
+
+### 7. Soft delete a DRAFT (owner = Karthik, REQ-2026-000001)
+DELETE {{base}}/requests/6744c0a1f1a2b3c4d5e6f701?actorUserId=6744b0a1f1a2b3c4d5e6f005
+
+############ NEGATIVE TESTS ############
+
+### Unknown creator -> 404 "Creator not found"
+POST {{base}}/requests
+Content-Type: application/json
+
+{ "title":"x", "description":"y", "category":"IT", "priority":"LOW", "createdByUserId":"000000000000000000000000" }
+
+### Inactive creator -> 400 "Creator is inactive"
+POST {{base}}/requests
+Content-Type: application/json
+
+{ "title":"x", "description":"y", "category":"IT", "priority":"LOW", "createdByUserId":"{{inactiveArjun}}" }
+
+### Invalid enum -> 400
+POST {{base}}/requests
+Content-Type: application/json
+
+{ "title":"x", "description":"y", "category":"BANANA", "priority":"LOW", "createdByUserId":"{{asha}}" }
+
+### Blank title -> 400 with fieldErrors
+POST {{base}}/requests
+Content-Type: application/json
+
+{ "title":"", "description":"y", "category":"IT", "priority":"LOW", "createdByUserId":"{{asha}}" }
+
+### Non-reviewer tries to approve -> 403
+POST {{base}}/requests/6744c0a1f1a2b3c4d5e6f703/approve
+Content-Type: application/json
+
+{ "reviewerUserId": "{{asha}}" }
+
+### Approve a request that is not PENDING/ESCALATED (REQ-2026-000004 is APPROVED) -> 400
+POST {{base}}/requests/6744c0a1f1a2b3c4d5e6f704/approve
+Content-Type: application/json
+
+{ "reviewerUserId": "{{priya}}" }
